@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     LOG_MAX_BYTES: int = 10 * 1024 * 1024  # rotate at 10 MB
     LOG_BACKUP_COUNT: int = 3  # keep app.log.1 .. app.log.3
 
+    # Database connection pool. Same values as SQLAlchemy's defaults; made
+    # explicit so /metrics can report the limit and so it can be tuned.
+    # Max connections at once = DB_POOL_SIZE + DB_MAX_OVERFLOW.
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+
     # Request tally for /metrics (see app/core/observability.py).
     METRICS_WINDOW_SECONDS: int = 60  # only count requests from the last minute
     METRICS_MAX_SAMPLES: int = 100_000  # memory safety cap

@@ -106,6 +106,21 @@ class ItemsPublic(SQLModel):
 
 
 # Generic message
+class MetricsPublic(SQLModel):
+    """Response of GET /metrics: the app's numbers right now."""
+
+    generated_at: datetime  # when this answer was made (detects stale data)
+    window_seconds: int  # the request numbers cover this many seconds
+    requests_per_min: float
+    error_count: int  # 5xx responses in the window
+    error_rate: float  # error_count / requests, 0.0-1.0
+    p95_latency_ms: float  # 95% of requests were faster than this
+    db_connections: int  # connections in use right now
+    db_pool_max: int  # most connections allowed at once
+    memory_mb: float | None  # None if it can't be read (non-Linux)
+    uptime_seconds: int  # time since the app process started
+
+
 class Message(SQLModel):
     message: str
 

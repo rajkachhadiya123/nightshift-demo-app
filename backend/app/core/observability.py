@@ -40,6 +40,10 @@ from fastapi import FastAPI, Request, Response
 
 from app.core.config import settings
 
+# When this process started (monotonic clock: not affected by clock changes).
+# Used for uptime_seconds in /metrics.
+PROCESS_STARTED_AT = time.monotonic()
+
 
 @dataclass(frozen=True)
 class TallySnapshot:
