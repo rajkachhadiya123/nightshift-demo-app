@@ -8,6 +8,7 @@ from starlette.middleware.cors import CORSMiddleware
 from app.api.main import api_router
 from app.core.config import settings
 from app.core.log_config import setup_logging
+from app.core.observability import install_request_observer
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 
@@ -39,6 +40,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Log every API request as one JSON line and count it for /metrics.
+install_request_observer(app)
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
 app.frontend("/", directory=FRONTEND_DIR)

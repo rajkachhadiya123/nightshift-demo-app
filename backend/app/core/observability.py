@@ -1,4 +1,9 @@
-"""In-memory request tally: the "scoreboard" behind /metrics.
+"""Request observation: the scoreboard behind /metrics, and the middleware
+that feeds it.
+
+Part 1 - RequestTally (the scoreboard)
+--------------------------------------
+In-memory request tally.
 
 Every finished request is recorded as (time, status_code, duration_ms).
 When someone asks for a snapshot, entries older than the window (default 60 s)
@@ -17,13 +22,21 @@ Notes:
   - One tally per process. The dev server runs one process, so the numbers are
     complete. With several workers (e.g. `fastapi run --workers 4`) each would
     see only its own share of the traffic.
+
+Part 2 - the request middleware (the guard at the door)
+-------------------------------------------------------
+See install_request_observer() at the bottom of this file.
 """
 
+import logging
 import math
 import threading
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+
+from fastapi import FastAPI, Request, Response
 
 from app.core.config import settings
 
@@ -106,3 +119,140 @@ tally = RequestTally(
     window_seconds=settings.METRICS_WINDOW_SECONDS,
     max_samples=settings.METRICS_MAX_SAMPLES,
 )
+
+
+# ---------------------------------------------------------------------------
+# Part 2 - the request middleware
+# ---------------------------------------------------------------------------
+#
+# For every API request it:
+#   1. starts a timer
+#   2. lets the normal app code run
+#   3. writes ONE JSON log line (method, route pattern, status, duration)
+#   4. adds the request to the scoreboard
+#
+# Example log line for opening the Items page:
+#   {"level": "INFO", "logger": "app.request", "msg": "request", "method": "GET",
+#    "route": "/api/v1/items/", "status_code": 200, "duration_ms": 31.2}
+#
+# It only WATCHES: it never changes the response the user gets.
+
+request_logger = logging.getLogger("app.request")
+
+# The fake user sends this header. Its requests are logged (marked
+# synthetic) but NOT counted, so its traffic can't hide a real outage.
+SYNTHETIC_HEADER = "x-nightshift-synthetic"
+
+# Only requests under this prefix are observed. Website files (JS, CSS,
+# images) are not app logic and would only add noise.
+API_PREFIX = "/api/"
+
+# Monitoring calls: called every few seconds by Docker / the watcher. Logging
+# them would flood the log, and counting them would make the app look busy
+# even when no real user is there.
+SKIP_PATHS = frozenset(
+    {
+        f"{settings.API_V1_STR}/utils/health-check/",
+        f"{settings.API_V1_STR}/health",
+        f"{settings.API_V1_STR}/health/",
+        f"{settings.API_V1_STR}/metrics",
+        f"{settings.API_V1_STR}/metrics/",
+    }
+)
+
+
+def route_pattern(request: Request) -> str:
+    """The route TEMPLATE, e.g. "/api/v1/items/{id}", not ".../items/3f2a-...".
+
+    Grouping by template lets the agent say "/items/{id} failed 240 times",
+    and keeps ids out of the logs. If no route matched (a 404 for an unknown
+    URL) we fall back to the plain path. The query string (?token=...) is
+    never included.
+
+    How: take the real path and swap each matched value back for its name.
+        path        /api/v1/items/3f2a-1234
+        path_params {"id": "3f2a-1234"}
+        result      /api/v1/items/{id}
+    (We don't use route.path: with routers included under a prefix, newer
+    FastAPI versions store only the route's own part, e.g. "/items/{id}"
+    without "/api/v1".)
+    """
+    path = request.url.path
+    if request.scope.get("route") is None:
+        return path
+    params: dict[str, object] = request.scope.get("path_params") or {}
+    if not params:
+        return path
+    name_for_value = {str(value): name for name, value in params.items()}
+    return "/".join(
+        f"{{{name_for_value[segment]}}}" if segment in name_for_value else segment
+        for segment in path.split("/")
+    )
+
+
+def level_for(status_code: int) -> int:
+    if status_code >= 500:
+        return logging.ERROR  # the app broke
+    if status_code >= 400:
+        return logging.WARNING  # user mistake; the app worked
+    return logging.INFO
+
+
+def install_request_observer(
+    app: FastAPI,
+    request_tally: RequestTally | None = None,
+) -> None:
+    """Attach the middleware to `app`. Tests pass their own tally."""
+    board = tally if request_tally is None else request_tally
+
+    @app.middleware("http")
+    async def observe_request(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        path = request.url.path
+        if not path.startswith(API_PREFIX) or path in SKIP_PATHS:
+            return await call_next(request)
+
+        synthetic = request.headers.get(SYNTHETIC_HEADER) == "1"
+        start = time.perf_counter()
+
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # The app crashed. FastAPI will still turn this into a 500 for
+            # the user; we record it and let the crash continue unchanged.
+            duration_ms = round((time.perf_counter() - start) * 1000, 1)
+            request_logger.error(
+                "request failed",
+                exc_info=True,  # adds error_type + traceback to the line
+                extra={
+                    "method": request.method,
+                    "route": route_pattern(request),
+                    "status_code": 500,
+                    "duration_ms": duration_ms,
+                    "error_type": type(exc).__name__,
+                    "synthetic": synthetic or None,
+                },
+            )
+            if not synthetic:
+                board.record(500, duration_ms)
+            raise
+
+        duration_ms = round((time.perf_counter() - start) * 1000, 1)
+        status = response.status_code
+        request_logger.log(
+            level_for(status),
+            "request",
+            extra={
+                "method": request.method,
+                "route": route_pattern(request),
+                "status_code": status,
+                "duration_ms": duration_ms,
+                # None -> field left out of the line for normal requests
+                "synthetic": synthetic or None,
+            },
+        )
+        if not synthetic:
+            board.record(status, duration_ms)
+        return response

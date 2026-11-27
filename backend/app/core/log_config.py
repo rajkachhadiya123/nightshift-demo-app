@@ -33,6 +33,7 @@ EXTRA_FIELDS: tuple[str, ...] = (
     "duration_ms",
     "error_type",
     "version",
+    "synthetic",  # true when the request came from the fake user
 )
 
 # The parent logger for all our code. "app.utils", "app.request", ... are its
