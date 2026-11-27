@@ -26,6 +26,12 @@ set +a
 TEST_DB="app_test"
 TEST_DATABASE_URL="postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/${TEST_DB}"
 
+# 0. Rebuild the backend image so tests run against the CURRENT code.
+#    The image is a snapshot taken at build time; without this, new or changed
+#    files on disk would not be inside the container. Docker reuses cached
+#    layers, so this is fast when only Python files changed.
+docker compose build -q backend
+
 # 1. Create the test database if it does not exist yet.
 if ! docker compose exec -T db psql -U postgres -tAc \
     "SELECT 1 FROM pg_database WHERE datname='${TEST_DB}'" | grep -q 1; then
