@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import EmailStr
 from sqlmodel import Field, Relationship, SQLModel
@@ -119,6 +120,27 @@ class MetricsPublic(SQLModel):
     db_pool_max: int  # most connections allowed at once
     memory_mb: float | None  # None if it can't be read (non-Linux)
     uptime_seconds: int  # time since the app process started
+
+
+class CheckResult(SQLModel):
+    """Result of checking one part of the system (e.g. the database)."""
+
+    status: Literal["ok", "down"]
+    latency_ms: float  # how long the check took
+    error: str | None = None  # short reason when down
+
+
+class HealthPublic(SQLModel):
+    """Response of GET /health: can the app do its job, part by part?
+
+    ok        every part works
+    degraded  only non-critical parts are down (e.g. the cache)
+    down      a critical part is down (e.g. the database)
+    """
+
+    status: Literal["ok", "degraded", "down"]
+    checked_at: datetime
+    checks: dict[str, CheckResult]
 
 
 class Message(SQLModel):
