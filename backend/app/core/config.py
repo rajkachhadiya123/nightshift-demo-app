@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     def emails_enabled(self) -> bool:
         return bool(self.SMTP_HOST and self.EMAILS_FROM_EMAIL)
 
+    # JSON logs (see app/core/log_config.py). Relative paths are resolved from
+    # the working directory, which is /app/backend inside the container.
+    LOG_FILE: str = "logs/app.log"
+    LOG_MAX_BYTES: int = 10 * 1024 * 1024  # rotate at 10 MB
+    LOG_BACKUP_COUNT: int = 3  # keep app.log.1 .. app.log.3
+
     EMAIL_TEST_USER: EmailStr = "test@example.com"
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str

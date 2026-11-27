@@ -7,8 +7,16 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.core.log_config import setup_logging
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+
+# Turn on JSON logging (file + stdout) before anything else logs.
+setup_logging(
+    settings.LOG_FILE,
+    max_bytes=settings.LOG_MAX_BYTES,
+    backup_count=settings.LOG_BACKUP_COUNT,
+)
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
