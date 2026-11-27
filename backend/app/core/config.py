@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     LOG_MAX_BYTES: int = 10 * 1024 * 1024  # rotate at 10 MB
     LOG_BACKUP_COUNT: int = 3  # keep app.log.1 .. app.log.3
 
+    # Request tally for /metrics (see app/core/observability.py).
+    METRICS_WINDOW_SECONDS: int = 60  # only count requests from the last minute
+    METRICS_MAX_SAMPLES: int = 100_000  # memory safety cap
+
     EMAIL_TEST_USER: EmailStr = "test@example.com"
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
