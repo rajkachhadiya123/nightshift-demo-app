@@ -43,6 +43,9 @@ fi
 #   - bring its tables up to date (alembic upgrade head)
 #   - run pytest
 # The tests folder is mounted in, because it is not baked into the image.
+# LOG_FILE points at /tmp inside this throwaway container: "compose run" also
+# applies the ./logs mount, and test requests must never end up in the real
+# demo-app/logs/app.log (the agent would read them as real incidents).
 # "run --rm" starts a separate container, so the running app is not affected.
 #
 # Windows/Git Bash note: Git Bash silently rewrites paths like /app/... into
@@ -52,6 +55,7 @@ HOST_DIR="$(pwd -W 2>/dev/null || pwd)"
 MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps \
   -e DATABASE_URL="${TEST_DATABASE_URL}" \
   -e FASTAPI_ENV=development \
+  -e LOG_FILE=/tmp/test-app.log \
   -v "${HOST_DIR}/backend/tests:/app/backend/tests" \
   backend \
   bash -c "alembic upgrade head && python -m pytest tests/ -q -p no:cacheprovider $*"
