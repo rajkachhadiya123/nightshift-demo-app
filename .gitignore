@@ -6,3 +6,6 @@ backend/app/frontend/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# JSON app logs (mounted from the backend container)
+/logs/

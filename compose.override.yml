@@ -62,6 +62,10 @@ services:
     # TODO: remove once coverage is done locally
     volumes:
       - ./backend/htmlcov:/app/backend/htmlcov
+      # JSON logs on the host: demo-app/logs/app.log is the SAME file the app
+      # writes at /app/backend/logs/app.log. It survives the container being
+      # replaced (restart, rollback), and the NightShift agent reads it here.
+      - ./logs:/app/backend/logs
     environment:
       FASTAPI_ENV: "development"
       SMTP_HOST: "mailpit"
