@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
 
+    # Redis cache for the items list (see app/core/cache.py). Inside Docker
+    # Compose this is overridden to redis://redis:6379/0.
+    REDIS_URL: str = "redis://localhost:6379/0"
+    CACHE_TTL_SECONDS: int = 60  # notes expire even if never invalidated
+    CACHE_TIMEOUT_SECONDS: float = 1.0  # give up on a slow/hung Redis quickly
+
     # Request tally for /metrics (see app/core/observability.py).
     METRICS_WINDOW_SECONDS: int = 60  # only count requests from the last minute
     METRICS_MAX_SAMPLES: int = 100_000  # memory safety cap
