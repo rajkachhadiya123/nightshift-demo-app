@@ -30,6 +30,7 @@ from fastapi import APIRouter, Response
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
+from app.core import cache
 from app.core.config import settings
 from app.core.db import engine
 from app.core.observability import PROCESS_STARTED_AT, tally
@@ -115,9 +116,16 @@ class HealthCheck:
     run: Callable[[], None]  # returns normally if OK, raises if not
 
 
-# The parts we check. Redis (non-critical) is added in a later step.
+def check_redis() -> None:
+    """Raise if the cache does not answer PING (1 s socket timeout)."""
+    cache.ping()
+
+
+# The parts we check. The database is critical (nothing works without it);
+# Redis is only a cache, so losing it makes the app "degraded", not "down".
 HEALTH_CHECKS: list[HealthCheck] = [
     HealthCheck(name="db", critical=True, run=check_db),
+    HealthCheck(name="redis", critical=False, run=check_redis),
 ]
 
 # Checks run in background threads so one slow check can be cut off.
