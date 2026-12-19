@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
+from app.core import cache
 from app.models import Item, ItemCreate, ItemPublic, ItemsPublic, ItemUpdate, Message
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -17,6 +18,11 @@ def read_items(
     """
     Retrieve items.
     """
+    # Cached per owner: each user has their own notes, the admin uses "all".
+    owner = cache.ALL_OWNERS if current_user.is_superuser else str(current_user.id)
+    cached = cache.get_items(owner, skip, limit)
+    if cached is not None:
+        return cached
 
     if current_user.is_superuser:
         count_statement = select(func.count()).select_from(Item)
@@ -42,7 +48,9 @@ def read_items(
         items = session.exec(statement).all()
 
     items_public = [ItemPublic.model_validate(item) for item in items]
-    return ItemsPublic(data=items_public, count=count)
+    result = ItemsPublic(data=items_public, count=count)
+    cache.set_items(owner, skip, limit, result)
+    return result
 
 
 @router.get("/{id}", response_model=ItemPublic)
@@ -69,6 +77,7 @@ def create_item(
     session.add(item)
     session.commit()
     session.refresh(item)
+    cache.invalidate_items(item.owner_id)  # the cached lists are now out of date
     return item
 
 
@@ -93,6 +102,7 @@ def update_item(
     session.add(item)
     session.commit()
     session.refresh(item)
+    cache.invalidate_items(item.owner_id)
     return item
 
 
@@ -108,6 +118,8 @@ def delete_item(
         raise HTTPException(status_code=404, detail="Item not found")
     if not current_user.is_superuser and (item.owner_id != current_user.id):
         raise HTTPException(status_code=403, detail="Not enough permissions")
+    owner_id = item.owner_id
     session.delete(item)
     session.commit()
+    cache.invalidate_items(owner_id)
     return Message(message="Item deleted successfully")
