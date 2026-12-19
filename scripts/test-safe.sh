@@ -25,12 +25,18 @@ set +a
 
 TEST_DB="app_test"
 TEST_DATABASE_URL="postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/${TEST_DB}"
+# Redis has 16 numbered databases (0-15). The app uses 0; tests use 1, so test
+# keys never mix with the real cache and tests may wipe theirs freely.
+TEST_REDIS_URL="redis://redis:6379/1"
 
 # 0. Rebuild the backend image so tests run against the CURRENT code.
 #    The image is a snapshot taken at build time; without this, new or changed
 #    files on disk would not be inside the container. Docker reuses cached
 #    layers, so this is fast when only Python files changed.
 docker compose build -q backend
+
+# Make sure Redis is running (tests use it; --no-deps below won't start it).
+docker compose up -d --wait redis
 
 # 1. Create the test database if it does not exist yet.
 if ! docker compose exec -T db psql -U postgres -tAc \
@@ -56,6 +62,7 @@ MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps \
   -e DATABASE_URL="${TEST_DATABASE_URL}" \
   -e FASTAPI_ENV=development \
   -e LOG_FILE=/tmp/test-app.log \
+  -e REDIS_URL="${TEST_REDIS_URL}" \
   -v "${HOST_DIR}/backend/tests:/app/backend/tests" \
   backend \
   bash -c "alembic upgrade head && python -m pytest tests/ -q -p no:cacheprovider $*"

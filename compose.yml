@@ -31,6 +31,19 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Variable not set}
       - POSTGRES_DB=app
 
+  # Cache for the items list (keys app:items:*). In-memory only: saving to disk
+  # is switched off, because a cache may be lost on restart without harm.
+  # No host port: only the backend talks to it. To look inside:
+  #   docker compose exec redis redis-cli keys "app:*"
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   adminer:
     image: adminer
     depends_on:
@@ -52,6 +65,10 @@ services:
       db:
         condition: service_healthy
         restart: true
+      # Started, not "healthy": the cache is optional, the app must run
+      # (falling back to the database) even if Redis is unwell.
+      redis:
+        condition: service_started
     environment:
       PROJECT_NAME: ${PROJECT_NAME:?Variable not set}
       SECRET_KEY: ${SECRET_KEY:?Variable not set}
@@ -62,6 +79,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       EMAILS_FROM_EMAIL: ${EMAILS_FROM_EMAIL}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app
+      REDIS_URL: redis://redis:6379/0
       SENTRY_DSN: ${SENTRY_DSN:-}
 
     healthcheck:
